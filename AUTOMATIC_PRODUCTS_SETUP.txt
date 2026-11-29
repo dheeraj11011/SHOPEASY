@@ -1,0 +1,22 @@
+SHOPEASY automatic product catalogue
+
+What changed:
+- The backend imports products from DummyJSON into MongoDB when the server starts.
+- It refreshes the catalogue every 24 hours while the server is running.
+- Imported records are upserted using source + externalId, so repeated syncs do not create duplicates.
+- Existing React product cards, search and category filters continue using the same /api/products endpoint.
+- The manual Add sample products button has been removed.
+
+Run locally:
+1. Make sure MongoDB is running and server/.env contains a valid MONGO_URI.
+2. Open a terminal in SHOPEASY/server and run: npm install (only if dependencies are missing), then npm run dev.
+3. Wait for the log: Product catalogue synced: ... DummyJSON products checked.
+4. Open another terminal in SHOPEASY/client and run: npm install (if needed), then npm run dev.
+5. Open the Vite URL and visit Shop products. Search and categories use the imported MongoDB catalogue.
+
+Important limitations:
+- DummyJSON is a free demo catalogue, not Amazon/Flipkart/Zepto inventory.
+- Prices are converted from the sample USD values to approximate INR using a fixed 83 multiplier for this demo. They are not live exchange rates or real store prices.
+- Imported products are demo data. Do not use them for real payments or fulfilment.
+- To stop importing, set DISABLE_DUMMYJSON_SYNC=true in server/.env.
+- This archive intentionally excludes server/.env and node_modules. Keep your own local .env file; never share credentials.

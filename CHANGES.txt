@@ -1,0 +1,31 @@
+SHOPEASY update
+
+1. New UI: redesigned header, hero, categories, product cards, cart, orders, login (client/src/styles.css replaces App.css + Marketplace.css).
+2. Light and dark theme: toggle (sun/moon) in the header, remembered in the browser, follows the device setting on first visit.
+3. Product cards: "Add to cart" turns into a  -  qty  +  stepper right on the card (also removes at 0 and respects stock).
+4. Cancelled payment: closing the Razorpay window now declines the order (status "Cancelled", payment "Declined"), stock is returned,
+   and "Pay online" no longer appears. Pending orders also get a "Cancel order" button.
+   Backend: POST /api/orders/:id/cancel (server/routes/orders.js), "cancelled" added to the Order status enum.
+   Safety: an order is never declined if Razorpay already holds a payment for it.
+
+No new dependencies. Run as before (server: npm run dev, client: npm run dev).
+
+
+FINAL MARKETPLACE UI UPDATE
+
+Customer-facing changes:
+- Removed percentage-off stickers, sale/markdown sections, and crossed-out original prices from the storefront. Product selling prices remain unchanged.
+- Replaced the three-product floating hero collage with a simpler general-marketplace hero and clear shopping actions.
+- Updated homepage copy to describe a broad marketplace rather than a mobile/electronics-led store.
+- Added Vehicles & Accessories as a department so imported vehicle and motorcycle products have their own category.
+- Corrected imported category mapping: sunglasses are Fashion; motorcycles and vehicles are Vehicles & Accessories, not Electronics.
+- Product cards and cart images now use a local SVG placeholder when a remote image URL is missing or fails, preventing broken-image icons.
+- Product importer now prefers the first full product image and falls back to the thumbnail.
+
+Files changed in this final update:
+- client/src/App.jsx: department list, product card pricing/badges, general-marketplace hero, removed discount/deal homepage sections, image fallback in product cards and cart.
+- client/src/styles.css: simplified responsive hero styling, removed unused discount sticker and sale-section styles.
+- client/public/product-placeholder.svg: new local fallback illustration for unavailable product images.
+- server/services/productImporter.js: image source priority and category mapping corrections.
+
+Backend APIs, authentication, MongoDB models, cart/order logic, Razorpay integration, and automatic product synchronization were otherwise left intact. The originalPrice field remains in the database for compatibility but is no longer displayed as a discount.
