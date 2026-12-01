@@ -1,11 +1,20 @@
+
 const express = require("express");
-const { OAuth2Client } = require("google-auth-library");
+const admin = require("../config/firebaseAdmin");
 const User = require("../models/User");
-const { clearSession, createSession, requireAuth } = require("../middleware/auth");
-const { getSecret, hashPassword, verifyPassword } = require("../utils/authCrypto");
+
+const {
+  clearSession,
+  createSession,
+  requireAuth,
+} = require("../middleware/auth");
+
+const { getSecret } = require("../utils/authCrypto");
 
 const router = express.Router();
+
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const publicUser = (user) => ({
   id: user._id,
   name: user.name,
@@ -13,145 +22,153 @@ const publicUser = (user) => ({
   role: user.role,
 });
 
-router.post("/register", async (req, res) => {
-  try {
-    try {
-      getSecret();
-    } catch (error) {
-      return res.status(503).json({ success: false, message: "Authentication is not configured. Set a JWT_SECRET of at least 32 characters." });
-    }
-
-    const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
-    const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
-    const password = typeof req.body.password === "string" ? req.body.password : "";
-
-    if (name.length < 2 || name.length > 80) {
-      return res.status(400).json({ success: false, message: "Name must be between 2 and 80 characters." });
-    }
-    if (!emailPattern.test(email) || email.length > 254) {
-      return res.status(400).json({ success: false, message: "Enter a valid email address." });
-    }
-    if (password.length < 8 || password.length > 128) {
-      return res.status(400).json({ success: false, message: "Password must be between 8 and 128 characters." });
-    }
-
-    const existing = await User.findOne({ email }).select("_id");
-    if (existing) {
-      return res.status(409).json({ success: false, message: "An account with this email already exists." });
-    }
-
-    const passwordHash = await hashPassword(password);
-    const user = await User.create({ name, email, passwordHash });
-    createSession(res, user);
-    return res.status(201).json({ success: true, data: { user: publicUser(user) } });
-  } catch (error) {
-    if (error.code === 11000) {
-      return res.status(409).json({ success: false, message: "An account with this email already exists." });
-    }
-    console.error("Registration failed:", error.message);
-    return res.status(500).json({ success: false, message: "Could not create your account." });
-  }
+// ==========================================
+// EMAIL/PASSWORD REGISTRATION
+// Firebase handles registration and TOTP MFA.
+// ==========================================
+router.post("/register", (req, res) => {
+  return res.status(403).json({
+    success: false,
+    message:
+      "Registration is handled by Firebase. Please use the ShopEasy client.",
+  });
 });
 
-router.post("/login", async (req, res) => {
-  try {
-    try {
-      getSecret();
-    } catch (error) {
-      return res.status(503).json({ success: false, message: "Authentication is not configured. Set a JWT_SECRET of at least 32 characters." });
-    }
-
-    const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
-    const password = typeof req.body.password === "string" ? req.body.password : "";
-    if (!emailPattern.test(email) || !password) {
-      return res.status(400).json({ success: false, message: "Enter a valid email and password." });
-    }
-
-    const user = await User.findOne({ email }).select("+passwordHash");
-    const passwordMatches = user && user.passwordHash && await verifyPassword(password, user.passwordHash);
-    if (!passwordMatches) {
-      return res.status(401).json({ success: false, message: "Email or password is incorrect." });
-    }
-
-    createSession(res, user);
-    return res.json({ success: true, data: { user: publicUser(user) } });
-  } catch (error) {
-    console.error("Sign-in failed:", error.message);
-    return res.status(500).json({ success: false, message: "Could not sign in right now." });
-  }
+// ==========================================
+// EMAIL/PASSWORD LOGIN
+// Firebase handles sign-in and TOTP MFA.
+// ==========================================
+router.post("/login", (req, res) => {
+  return res.status(403).json({
+    success: false,
+    message:
+      "Sign-in is handled by Firebase. Please use the ShopEasy client.",
+  });
 });
 
+// ==========================================
+// FIREBASE LOGIN WITH TOTP MFA
+// ==========================================
 router.post("/google", async (req, res) => {
-
-  // ADD THIS HERE
-  console.log(
-    "Backend Google ID loaded:",
-    Boolean(process.env.GOOGLE_CLIENT_ID)
-  );
-
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-
-  if (!clientId) {
+  if (!admin.isConfigured()) {
     return res.status(503).json({
       success: false,
-      message: "Google sign-in is not configured."
+      message: "Firebase Admin is not configured. Add Firebase service-account credentials to the server environment.",
     });
   }
+
   try {
     getSecret();
-  } catch (error) {
-    return res.status(503).json({
-      success: false,
-      message: "Authentication is not configured. Set a JWT_SECRET of at least 32 characters.",
-    });
-  }
 
-  const credential = typeof req.body?.credential === "string" ? req.body.credential : "";
-  if (!credential) {
-    return res.status(400).json({ success: false, message: "Google sign-in credential is required." });
-  }
+    const idToken =
+      typeof req.body?.idToken === "string"
+        ? req.body.idToken
+        : "";
 
-  let profile;
-  try {
-    const ticket = await new OAuth2Client(clientId).verifyIdToken({
-      idToken: credential,
-      audience: clientId,
-    });
-    profile = ticket.getPayload();
-  } catch (error) {
-    return res.status(401).json({ success: false, message: "Google sign-in could not be verified. Please try again." });
-  }
-  if (!profile || !profile.email || profile.email_verified !== true) {
-    return res.status(401).json({ success: false, message: "Google could not verify your email address." });
-  }
+    if (!idToken) {
+      return res.status(400).json({
+        success: false,
+        message: "Firebase ID token is required.",
+      });
+    }
 
-  const email = profile.email.trim().toLowerCase();
-  if (!emailPattern.test(email) || email.length > 254) {
-    return res.status(401).json({ success: false, message: "Google returned an invalid email address." });
-  }
-  const name = (profile.name || email.split("@")[0]).trim().slice(0, 80) || "Google user";
-  try {
-    const user = await User.findOneAndUpdate(
-      { email },
-      { $setOnInsert: { name, email } },
-      { new: true, upsert: true, runValidators: true }
-    );
+    // Verify Firebase ID token on the backend
+    const decodedToken = await admin.auth().verifyIdToken(idToken);
 
+    if (!decodedToken.email || decodedToken.email_verified !== true) {
+      return res.status(401).json({
+        success: false,
+        message: "Email verification failed.",
+      });
+    }
+
+    // Require successful authenticator-app MFA
+    if (decodedToken.firebase?.sign_in_second_factor !== "totp") {
+      return res.status(403).json({
+        success: false,
+        message: "Authenticator app verification is required to sign in.",
+      });
+    }
+    const email =
+      typeof decodedToken.email === "string"
+        ? decodedToken.email.trim().toLowerCase()
+        : "";
+    const firebaseUid = decodedToken.uid;
+
+    if (!email || !emailPattern.test(email) || email.length > 254) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid email address.",
+      });
+    }
+
+    const name =
+      (decodedToken.name || email.split("@")[0])
+        .trim()
+        .slice(0, 80) || "Google user";
+
+    let user = await User.findOne({ email });
+
+    // Prevent linking to a different Firebase account
+    if (user && user.firebaseUid && user.firebaseUid !== firebaseUid) {
+      return res.status(409).json({
+        success: false,
+        message: "This account is linked to a different Firebase user.",
+      });
+    }
+
+    if (!user) {
+      user = await User.create({
+        name,
+        email,
+        firebaseUid,
+      });
+    } else {
+      user.firebaseUid = firebaseUid;
+      await user.save();
+    }
+
+    // Create session only after TOTP MFA verification
     createSession(res, user);
-    return res.json({ success: true, data: { user: publicUser(user) } });
+
+    return res.json({
+      success: true,
+      data: {
+        user: publicUser(user),
+      },
+    });
   } catch (error) {
-    console.error("Google sign-in failed:", error.message);
-    return res.status(500).json({ success: false, message: "Could not sign in with Google right now." });
+    console.error("Firebase authentication failed:", error.message);
+
+    return res.status(401).json({
+      success: false,
+      message: "Firebase sign-in or authenticator verification failed. Please try again.",
+    });
   }
 });
 
+// ==========================================
+// GET CURRENT LOGGED-IN USER
+// ==========================================
 router.get("/me", requireAuth, (req, res) => {
-  res.json({ success: true, data: { user: publicUser(req.user) } });
+  res.json({
+    success: true,
+    data: {
+      user: publicUser(req.user),
+    },
+  });
 });
 
+// ==========================================
+// LOGOUT
+// ==========================================
 router.post("/logout", (req, res) => {
   clearSession(res);
-  res.json({ success: true, message: "You have been signed out." });
+
+  res.json({
+    success: true,
+    message: "You have been signed out.",
+  });
 });
 
 module.exports = router;

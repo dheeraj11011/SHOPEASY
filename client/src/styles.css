@@ -477,19 +477,27 @@ button:disabled { cursor: not-allowed; }
 /* ── auth modal ────────────────────────────────────────────── */
 .modal-backdrop {
   position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px;
+  overflow-y: auto;
   background: rgba(10, 6, 30, .6); backdrop-filter: blur(6px);
   animation: fade-in .2s ease;
 }
 .auth-modal {
-  position: relative; width: min(100%, 420px); padding: 32px;
+  position: relative; width: min(100%, 420px); max-height: calc(100vh - 40px); overflow-y: auto; overscroll-behavior: contain; padding: 32px;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
   animation: pop-in .28s cubic-bezier(.3, 1.3, .5, 1);
+}
+@supports (height: 100dvh) {
+  .auth-modal { max-height: calc(100dvh - 40px); }
 }
 .auth-modal h2 { font-size: 30px; font-weight: 800; margin-top: 18px; }
 .auth-modal > p { color: var(--muted); margin-top: 8px; }
 .auth-mark { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--primary); color: var(--on-primary); transform: rotate(-6deg); }
 .modal-close { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--bg-soft); }
 .modal-close:hover { background: var(--primary-soft); }
+.auth-next-step { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--primary-soft); border-radius: 12px; background: var(--primary-soft); color: var(--ink); font-size: 13px; }
+.auth-totp-setup { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 20px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); text-align: center; }
+.auth-totp-setup svg { max-width: 100%; height: auto; padding: 8px; border-radius: 8px; background: #fff; }
+.auth-totp-setup small { color: var(--muted); }
 .auth-form { display: flex; flex-direction: column; gap: 14px; margin-top: 22px; }
 .auth-form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
 .auth-form input { height: 48px; padding: 0 14px; background: var(--surface-2); color: var(--ink); border: 1.5px solid var(--line); border-radius: 12px; font-size: 15px; width: 100%; }
@@ -545,12 +553,14 @@ button:disabled { cursor: not-allowed; }
   .header-search { grid-column: 1 / -1; grid-row: 2; }
   .hero { grid-template-columns: 1fr; }
   .hero-side { display: none; }
-  .logout-link { display: none; }
 }
 @media (max-width: 640px) {
   .announcement-note { display: none; }
   .account-name, .cart-label, .signin-btn span, .orders-link { display: none; }
   .signin-btn { width: 42px; padding: 0; justify-content: center; }
+  .header-inner { padding-top: 10px; padding-bottom: 10px; }
+  .header-actions { gap: 2px; }
+  .logout-link { height: 36px; padding: 0 8px; font-size: 12px; }
   .nav-logo { font-size: 21px; }
   .logo-mark { width: 34px; height: 34px; }
   .cart-btn { padding: 0 6px 0 12px; }
@@ -574,9 +584,16 @@ button:disabled { cursor: not-allowed; }
   .cart-item-total { grid-column: 2; grid-row: 2; align-self: center; }
   .order-card { padding: 18px; }
   .order-payment { flex-direction: column; align-items: flex-start; }
+  .modal-backdrop { padding: 12px; }
+  .auth-modal { padding: 24px 20px; border-radius: 22px; }
+  .auth-modal h2 { font-size: 26px; }
 }
 @media (max-width: 380px) {
   .product-grid, .loading-grid { grid-template-columns: 1fr; }
+  .header-actions { gap: 0; }
+  .logo-word { display: none; }
+  .account-button { width: 42px; padding: 0; justify-content: center; }
+  .logout-link { padding: 0 5px; font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

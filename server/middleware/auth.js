@@ -51,7 +51,9 @@ const requireAuth = async (req, res, next) => {
       clearSession(res);
       return res.status(401).json({ success: false, message: "Your session has expired. Please sign in again." });
     }
-    const user = await User.findById(payload.sub).select("_id name email role");
+  const user = await User.findById(payload.sub).select(
+  "_id name email role mobileNumber mobileVerified"
+);
     if (!user) {
       clearSession(res);
       return res.status(401).json({ success: false, message: "Your session has expired. Please sign in again." });

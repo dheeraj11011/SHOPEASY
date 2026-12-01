@@ -42,11 +42,13 @@ export const loginUser = (credentials) =>
     body: JSON.stringify(credentials),
   });
 
-export const loginWithGoogle = (credential) =>
+export const loginWithGoogle = (idToken) =>
   request("/auth/google", {
     method: "POST",
-    body: JSON.stringify({ credential }),
+    body: JSON.stringify({ idToken }),
   });
+
+
 
 export const fetchCurrentUser = () => request("/auth/me");
 

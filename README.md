@@ -48,7 +48,7 @@ server/
 - Node.js **22 or newer**
 - npm
 - MongoDB, local or hosted
-- A Google OAuth 2.0 Web client ID to enable Google sign-in
+- A Firebase project configured for email/password, Google sign-in, and TOTP MFA
 - Razorpay API keys to enable online payments
 
 The storefront can also run without Google or Razorpay credentials; those integrations will be unavailable until configured.
@@ -97,16 +97,20 @@ Open the Vite URL shown in the terminal (normally `http://localhost:5173`). The 
 
 ### 3. Optional integrations
 
-**Google sign-in**
+**Two-factor authentication (authenticator app)**
 
-1. Create a Google OAuth 2.0 client of type **Web application**.
-2. Add the client origin (for local development, `http://localhost:5173`) to its authorized JavaScript origins.
-3. Set the same client ID in both environments:
-   - `GOOGLE_CLIENT_ID` in `server/.env`
-   - `VITE_GOOGLE_CLIENT_ID` in `client/.env`
-4. Restart the API and Vite client after changing environment variables.
+Authentication uses Firebase Authentication. Email/password and Google are first factors; a time-based one-time password (TOTP) from an authenticator app is required as the second factor. No phone number or SMS is used.
 
-The API verifies Google's ID token and requires a verified email address before creating or signing into an account.
+1. In Firebase Console, enable **Email/Password** and **Google** sign-in providers.
+2. Upgrade Firebase Authentication to **Firebase Authentication with Identity Platform**, then enable TOTP multi-factor authentication. See the [Firebase TOTP MFA setup guide](https://firebase.google.com/docs/auth/web/totp-mfa).
+3. Add `localhost` and your deployed client host to Firebase Authentication's authorized domains.
+4. Register a Firebase web app and copy its settings into `client/.env` using the `VITE_FIREBASE_*` names from `client/.env.example`.
+5. Create a Firebase Admin service account for the same project. Set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` in `server/.env`, or place its JSON key at `server/config/serviceAccountKey.json`. Keep the key private; this path is git-ignored.
+6. Set a strong `JWT_SECRET`, then restart both the API and Vite client.
+
+On first sign-in, ShopEasy displays a setup key for the user to add to an authenticator app; the user enters the app's current code to finish enrollment. Email/password accounts must verify their email before enrollment. Later email/password and Google sign-ins require a fresh authenticator code. The backend verifies Firebase ID tokens and only creates a ShopEasy session after confirming the TOTP second-factor claim.
+
+Existing accounts that enrolled SMS before this change must have their old phone factor removed before they can enroll TOTP. A project admin can use the Firebase Admin SDK to update that user's multi-factor enrollment; set `multiFactor.enrolledFactors` to `null` or an empty array to remove all existing factors. See [Firebase's guide to managing MFA users](https://firebase.google.com/docs/auth/admin/manage-mfa-users). The app no longer sends SMS codes or accepts phone as a second factor.
 
 **Razorpay**
 
@@ -127,9 +131,9 @@ API responses generally use a JSON object with a `success` field and, when appli
 | Method | Path | Purpose | Access |
 | --- | --- | --- | --- |
 | `GET` | `/` | API health/welcome response | Public |
-| `POST` | `/api/auth/register` | Create an email/password account | Public |
-| `POST` | `/api/auth/login` | Sign in with email/password | Public |
-| `POST` | `/api/auth/google` | Verify a Google credential and sign in | Public |
+| `POST` | `/api/auth/register` | Legacy email/password API; returns `403` while Firebase handles registration | Not used by client |
+| `POST` | `/api/auth/login` | Legacy email/password API; returns `403` while Firebase handles sign-in | Not used by client |
+| `POST` | `/api/auth/google` | Verify a Firebase ID token with completed TOTP MFA and create a ShopEasy session | Public |
 | `GET` | `/api/auth/me` | Return the signed-in user | Session |
 | `POST` | `/api/auth/logout` | Clear the session cookie | Public |
 | `GET` | `/api/products` | List products; supports `search`, `category`, and `sort` query parameters | Public |
@@ -175,4 +179,4 @@ No automated test script is currently defined in the package manifests.
 - Use a unique, random `JWT_SECRET` of at least 32 characters.
 - In production, serve the client and API over HTTPS and set `CLIENT_URL` to the deployed client origin.
 - The session cookie is HTTP-only and uses the `secure` flag in production.
-- Configure production OAuth origins and production Razorpay credentials separately from local development.
+- Configure Firebase authorized domains and production Razorpay credentials for each deployment environment.

@@ -6,10 +6,8 @@ import {
   fetchOrders,
   createRazorpayOrder,
   loginWithGoogle,
-  loginUser,
   logoutUser,
   placeOrder,
-  registerUser,
   updateOrderPaymentMethod,
   verifyRazorpayPayment,
 } from "./api";
@@ -19,7 +17,20 @@ import {
   ArrowIcon, BagIcon, CartIcon, CheckIcon, CloseIcon, HeadsetIcon, MinusIcon, MoonIcon,
   PlusIcon, ReturnIcon, SearchIcon, ShieldIcon, StarIcon, SunIcon, TrashIcon, TruckIcon, UserIcon,
 } from "./icons";
+import { auth, firebaseConfigured, googleProvider } from "./firebase";
 
+import {
+  signInWithPopup,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  TotpMultiFactorGenerator,
+  multiFactor,
+  getMultiFactorResolver,
+  sendEmailVerification,
+  updateProfile,
+} from "firebase/auth";
+import { QRCodeSVG } from "qrcode.react";
 const DEPARTMENTS = [
   { name: "Mobiles & Accessories", short: "Mobiles", emoji: "📱", tone: "violet" },
   { name: "Electronics", short: "Electronics", emoji: "🎧", tone: "blue" },
@@ -34,22 +45,6 @@ const DEPARTMENTS = [
 
 const inr = (value) => `₹${Number(value || 0).toLocaleString("en-IN")}`;
 const shortId = (id) => id.slice(-6).toUpperCase();
-let googleIdentityScript;
-
-const loadGoogleIdentity = () => {
-  if (window.google?.accounts?.id) return Promise.resolve();
-  if (!googleIdentityScript) {
-    googleIdentityScript = new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = "https://accounts.google.com/gsi/client";
-      script.async = true;
-      script.onload = resolve;
-      script.onerror = () => reject(new Error("Google sign-in could not be loaded."));
-      document.head.appendChild(script);
-    });
-  }
-  return googleIdentityScript;
-};
 
 /* ─── SMALL PIECES ─────────────────────────────────────────────── */
 function Rating({ rating }) {
@@ -178,7 +173,7 @@ function Navbar({ cartCount, page, setPage, user, onAccount, onLogout, search, s
   );
 }
 
-/* ─── PRODUCT CARD ─────────────────────────────────────────────── */
+
 function ProductCard({ product, qty, onChangeQty }) {
   const outOfStock = product.stock === 0;
   const stock = Number.isFinite(product.stock) ? product.stock : 99;
@@ -850,13 +845,27 @@ function OrdersPage({ addToast, user, onAccount }) {
 }
 
 /* ─── AUTH MODAL ────────────────────────────────────────────────── */
-function AuthModal({ mode, onClose, onSubmit, onGoogleSignIn, busy }) {
+
+function AuthModal({
+  mode,
+  onClose,
+  onSubmit,
+  onGoogleSignIn,
+  onVerifyOtp,
+  otpStep,
+  otpCode,
+  setOtpCode,
+  totpQrCode,
+  authenticatorNextMethod,
+  busy,
+}) {
   const [view, setView] = useState(mode === "register" ? "register" : "login");
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    password: "",
+  });
   const [showPassword, setShowPassword] = useState(false);
-  const googleButton = useRef(null);
-  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-  console.log("Frontend Google ID:", googleClientId);
 
   useEffect(() => {
     setView(mode === "register" ? "register" : "login");
@@ -870,34 +879,10 @@ function AuthModal({ mode, onClose, onSubmit, onGoogleSignIn, busy }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [busy, onClose]);
 
-  useEffect(() => {
-    if (!googleClientId || !googleButton.current) return undefined;
-    let active = true;
-    loadGoogleIdentity()
-      .then(() => {
-        if (!active || !googleButton.current) return;
-        window.google.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: (response) => onGoogleSignIn(response.credential),
-        });
-        window.google.accounts.id.renderButton(googleButton.current, {
-          theme: "outline",
-          size: "large",
-          text: "continue_with",
-          shape: "rectangular",
-          width: 354,
-        });
-      })
-      .catch((error) => {
-        if (active) onGoogleSignIn(null, error);
-      });
-    return () => { active = false; };
-  }, [googleClientId, onGoogleSignIn]);
-
   const switchView = (nextView) => {
     setView(nextView);
     setShowPassword(false);
-    setForm((current) => ({ ...current, name: "", password: "" }));
+    setForm({ name: "", email: "", password: "" });
   };
 
   const handleSubmit = (event) => {
@@ -906,39 +891,199 @@ function AuthModal({ mode, onClose, onSubmit, onGoogleSignIn, busy }) {
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
-        <button className="modal-close" onClick={onClose} aria-label="Close"><CloseIcon size={18} /></button>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) =>
+        event.target === event.currentTarget && !busy && onClose()
+      }
+    >
+      <section
+        className="auth-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-title"
+      >
+        <button
+          className="modal-close"
+          onClick={onClose}
+          disabled={busy}
+          aria-label="Close"
+        >
+          <CloseIcon size={18} />
+        </button>
+
         <span className="auth-mark"><BagIcon size={22} /></span>
-        <h2 id="auth-title">{view === "login" ? "Welcome back" : "Create your account"}</h2>
-        <p>{view === "login" ? "Sign in to check out and track your orders." : "It takes a few seconds, then you can start shopping."}</p>
-        <form className="auth-form" onSubmit={handleSubmit}>
-          {view === "register" && (
-            <label>Your name<input autoComplete="name" minLength="2" maxLength="80" required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
-          )}
-          <label>Email address<input type="email" autoComplete="email" required value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
-          <label>Password
-            <span className="password-field">
-              <input type={showPassword ? "text" : "password"} autoComplete={view === "login" ? "current-password" : "new-password"} minLength="8" maxLength="128" required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
-              <button type="button" onClick={() => setShowPassword(!showPassword)}>{showPassword ? "Hide" : "Show"}</button>
-            </span>
-          </label>
-          <button className="btn-primary auth-submit" disabled={busy}>{busy ? "One moment…" : view === "login" ? "Sign in" : "Create account"}</button>
-        </form>
-        <div className="auth-divider"><span>or</span></div>
-        {googleClientId
-          ? <div className="google-signin" ref={googleButton} />
-          : <>
-              <button className="google-signin-fallback" type="button" disabled>
-                <span className="google-g" aria-hidden="true">G</span>Continue with Google
-              </button>
-              <small className="google-signin-hint">Google sign-in needs to be configured before you can use it.</small>
-            </>}
-        <p className="auth-switch">
-          {view === "login" ? "New around here?" : "Already have an account?"}
-          <button type="button" onClick={() => switchView(view === "login" ? "register" : "login")}>{view === "login" ? "Create an account" : "Sign in"}</button>
+
+        <h2 id="auth-title">
+          {otpStep
+            ? totpQrCode
+              ? "Set up an authenticator app"
+              : "Verify your sign-in"
+            : view === "login"
+              ? "Welcome back"
+              : "Create your account"}
+        </h2>
+
+        <p>
+          {otpStep
+            ? totpQrCode
+              ? "Scan this QR code with Google Authenticator, then enter the current 6-digit code."
+              : "Enter the current 6-digit code from your authenticator app."
+            : view === "login"
+              ? "Sign in securely with an authenticator app."
+              : "Create your ShopEasy account with two-factor authentication."}
         </p>
-        <small className="auth-note">Your account details are kept private.</small>
+
+        {!otpStep && authenticatorNextMethod && (
+          <div className="auth-next-step" role="status">
+            <strong>Authenticator setup complete.</strong>
+            <span>
+              {authenticatorNextMethod === "google"
+                ? "Continue with Google and choose the same account. A Google-only account may not have an email/password sign-in."
+                : "Sign in again with the same email and password you used to set up this account."}
+            </span>
+          </div>
+        )}
+
+        {otpStep ? (
+          <>
+            {totpQrCode && (
+              <div className="auth-totp-setup">
+                <QRCodeSVG
+                  value={totpQrCode}
+                  size={220}
+                  level="M"
+                  includeMargin
+                  title="Authenticator app setup QR code"
+                />
+                <small>In Google Authenticator, tap +, then choose Scan a QR code.</small>
+              </div>
+            )}
+            <form
+              className="auth-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                onVerifyOtp();
+              }}
+            >
+              <label>
+                Authenticator app code
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="Enter 6-digit code"
+                  maxLength={6}
+                  required
+                  value={otpCode}
+                  onChange={(event) =>
+                    setOtpCode(event.target.value.replace(/\D/g, ""))
+                  }
+                />
+              </label>
+              <button className="btn-primary auth-submit" disabled={busy}>
+                {busy ? "Verifying..." : "Verify code"}
+              </button>
+            </form>
+          </>
+        ) : (
+          <>
+            <form className="auth-form" onSubmit={handleSubmit}>
+              {view === "register" && (
+                <label>
+                  Your name
+                  <input
+                    autoComplete="name"
+                    minLength="2"
+                    maxLength="80"
+                    required
+                    value={form.name}
+                    onChange={(event) =>
+                      setForm({ ...form, name: event.target.value })
+                    }
+                  />
+                </label>
+              )}
+
+              <label>
+                Email address
+                <input
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={form.email}
+                  onChange={(event) =>
+                    setForm({ ...form, email: event.target.value })
+                  }
+                />
+              </label>
+
+              <label>
+                Password
+                <span className="password-field">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    autoComplete={
+                      view === "login" ? "current-password" : "new-password"
+                    }
+                    minLength="8"
+                    maxLength="128"
+                    required
+                    value={form.password}
+                    onChange={(event) =>
+                      setForm({ ...form, password: event.target.value })
+                    }
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                  >
+                    {showPassword ? "Hide" : "Show"}
+                  </button>
+                </span>
+              </label>
+
+              <button className="btn-primary auth-submit" disabled={busy}>
+                {busy
+                  ? "One moment…"
+                  : view === "login"
+                    ? "Continue to sign in"
+                    : "Create account"}
+              </button>
+            </form>
+
+            <div className="auth-divider"><span>or</span></div>
+
+            <button
+              className="google-signin-fallback"
+              type="button"
+              onClick={onGoogleSignIn}
+              disabled={busy}
+            >
+              <span className="google-g" aria-hidden="true">G</span>
+              Continue with Google
+            </button>
+
+            <p className="auth-switch">
+              {view === "login"
+                ? "New around here?"
+                : "Already have an account?"}
+              <button
+                type="button"
+                onClick={() =>
+                  switchView(view === "login" ? "register" : "login")
+                }
+                disabled={busy}
+              >
+                {view === "login" ? "Create an account" : "Sign in"}
+              </button>
+            </p>
+          </>
+        )}
+
+        <small className="auth-note">
+          Your account details are kept private.
+        </small>
       </section>
     </div>
   );
@@ -952,6 +1097,15 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authMode, setAuthMode] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [totpSecret, setTotpSecret] = useState(null);
+  const [totpQrCode, setTotpQrCode] = useState("");
+  const [totpHintUid, setTotpHintUid] = useState("");
+  const [mfaResolver, setMfaResolver] = useState(null);
+  const [pendingFirebaseUser, setPendingFirebaseUser] = useState(null);
+  const [otpPurpose, setOtpPurpose] = useState("");
+  const [authenticatorNextMethod, setAuthenticatorNextMethod] = useState("");
   const [products, setProducts] = useState([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [catalogError, setCatalogError] = useState("");
@@ -1005,50 +1159,224 @@ export default function App() {
       setPage("orders");
       return;
     }
+    setAuthenticatorNextMethod("");
     setAuthMode(mode);
   }, []);
 
+  const startTotpEnrollment = async (firebaseUser) => {
+    const session = await multiFactor(firebaseUser).getSession();
+    const secret = await TotpMultiFactorGenerator.generateSecret(session);
+    const qrCode = secret.generateQrCodeUrl(
+      firebaseUser.email || firebaseUser.uid,
+      "ShopEasy"
+    );
+
+    setPendingFirebaseUser(firebaseUser);
+    setMfaResolver(null);
+    setTotpHintUid("");
+    setTotpSecret(secret);
+    setTotpQrCode(qrCode);
+    setOtpPurpose("enroll");
+    setOtpCode("");
+    setOtpStep(true);
+  };
+
+  const startMfaChallenge = async (error) => {
+    const resolver = getMultiFactorResolver(auth, error);
+    const totpHint = resolver.hints.find(
+      (hint) => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID
+    );
+
+    if (!totpHint) {
+      const hasPhoneFactor = resolver.hints.some(
+        (hint) => hint.factorId === "phone"
+      );
+      if (hasPhoneFactor) {
+        throw new Error("This account still has SMS verification enrolled. Remove its phone factor in Firebase Authentication, then sign in again to set up an authenticator app.");
+      }
+      throw new Error("No enrolled authenticator app was found for this account.");
+    }
+
+    setMfaResolver(resolver);
+    setTotpHintUid(totpHint.uid);
+    setTotpSecret(null);
+    setTotpQrCode("");
+    setPendingFirebaseUser(null);
+    setOtpPurpose("signin");
+    setOtpCode("");
+    setOtpStep(true);
+  };
+
+  const createShopEasySession = async (firebaseUser) => {
+    const idToken = await firebaseUser.getIdToken(true);
+    const response = await loginWithGoogle(idToken);
+    setUser(response.data.user);
+    setAuthMode("");
+    setOtpStep(false);
+    setOtpCode("");
+    setTotpSecret(null);
+    setTotpQrCode("");
+    setTotpHintUid("");
+    setMfaResolver(null);
+    setPendingFirebaseUser(null);
+    setOtpPurpose("");
+    setAuthenticatorNextMethod("");
+    addToast(`Welcome, ${response.data.user.name.split(" ")[0]}!`, "success");
+  };
+
   const handleAuthSubmit = async (form, mode) => {
+    if (!firebaseConfigured) {
+      addToast("Firebase is not configured. Add the VITE_FIREBASE_* settings to client/.env and restart the client.", "error");
+      return;
+    }
+
     setAuthBusy(true);
     try {
-      const result = mode === "register"
-        ? await registerUser(form)
-        : await loginUser({ email: form.email, password: form.password });
-      setUser(result.data.user);
-      setAuthMode("");
-      addToast(`Welcome${mode === "register" ? " to ShopEasy" : " back"}, ${result.data.user.name.split(" ")[0]}!`, "success");
+      let firebaseUser;
+
+      if (mode === "register") {
+        const result = await createUserWithEmailAndPassword(
+          auth,
+          form.email.trim(),
+          form.password
+        );
+        firebaseUser = result.user;
+
+        if (form.name.trim()) {
+          await updateProfile(firebaseUser, { displayName: form.name.trim() });
+        }
+        await sendEmailVerification(firebaseUser);
+        await signOut(auth);
+        setAuthMode("login");
+        addToast("Account created. Verify your email, then sign in to set up an authenticator app.", "success");
+      } else {
+        try {
+          const result = await signInWithEmailAndPassword(
+            auth,
+            form.email.trim(),
+            form.password
+          );
+          firebaseUser = result.user;
+
+          if (!firebaseUser.emailVerified) {
+            await sendEmailVerification(firebaseUser);
+            throw new Error("Please verify your email using the link we sent, then sign in again.");
+          }
+
+          if (multiFactor(firebaseUser).enrolledFactors.length === 0) {
+            await startTotpEnrollment(firebaseUser);
+          } else {
+            throw new Error("Authenticator verification is required. Please sign in again and enter the current code from your authenticator app.");
+          }
+        } catch (error) {
+          if (error.code === "auth/multi-factor-auth-required") {
+            await startMfaChallenge(error);
+          } else {
+            throw error;
+          }
+        }
+      }
     } catch (error) {
-      addToast(error.message, "error");
+      console.error("Firebase email authentication failed:", error);
+      const message = mode === "login" && error.code === "auth/invalid-credential"
+        ? authenticatorNextMethod === "google"
+          ? "This account was set up with Google. Click Continue with Google and choose the same account; its Google password won't work in this form."
+          : "Firebase rejected this email or password. If this is an older ShopEasy account, choose Create an account to set it up with Firebase."
+        : error.message || "Authentication failed. Please try again.";
+      addToast(message, "error");
     } finally {
       setAuthBusy(false);
     }
   };
 
-  const handleGoogleSignIn = useCallback(async (credential, loadError) => {
-    if (loadError) {
-      addToast(loadError.message, "error");
+  const handleGoogleSignIn = useCallback(async () => {
+    if (!firebaseConfigured) {
+      addToast("Firebase is not configured. Add the VITE_FIREBASE_* settings to client/.env and restart the client.", "error");
       return;
     }
-    if (!credential) {
-      addToast("Google sign-in is not configured. Set VITE_GOOGLE_CLIENT_ID in the client environment and GOOGLE_CLIENT_ID in the server environment.", "warning");
-      return;
-    }
+
     setAuthBusy(true);
     try {
-      const result = await loginWithGoogle(credential);
-      setUser(result.data.user);
-      setAuthMode("");
-      addToast(`Welcome back, ${result.data.user.name.split(" ")[0]}!`, "success");
+      const result = await signInWithPopup(auth, googleProvider);
+      const firebaseUser = result.user;
+
+      if (multiFactor(firebaseUser).enrolledFactors.length === 0) {
+        await startTotpEnrollment(firebaseUser);
+      } else {
+        throw new Error("Authenticator verification is required. Please sign in again and enter the current code from your authenticator app.");
+      }
     } catch (error) {
-      addToast(error.message, "error");
+      if (error.code === "auth/multi-factor-auth-required") {
+        try {
+          await startMfaChallenge(error);
+        } catch (challengeError) {
+          addToast(challengeError.message, "error");
+        }
+      } else {
+        console.error("Firebase Google sign-in failed:", error);
+        addToast(error.message || "Google sign-in failed. Please try again.", "error");
+      }
     } finally {
       setAuthBusy(false);
     }
   }, [addToast]);
 
+  const handleVerifyOtp = async () => {
+    if (!/^\d{6}$/.test(otpCode)) {
+      addToast("Enter the 6-digit code from your authenticator app.", "warning");
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      if (otpPurpose === "enroll" && pendingFirebaseUser && totpSecret) {
+        const assertion = TotpMultiFactorGenerator.assertionForEnrollment(
+          totpSecret,
+          otpCode
+        );
+        await multiFactor(pendingFirebaseUser).enroll(assertion, "Authenticator app");
+        const usesGoogle = pendingFirebaseUser.providerData.some(
+          (provider) => provider.providerId === "google.com"
+        );
+        const nextStep = usesGoogle
+          ? "Click Continue with Google again and enter an authenticator app code to finish signing in."
+          : pendingFirebaseUser.emailVerified
+            ? "Sign in again with your email and password, then enter an authenticator app code."
+            : "Verify your email, then sign in again with your email and password and enter an authenticator app code.";
+        setAuthenticatorNextMethod(usesGoogle ? "google" : "password");
+        await signOut(auth);
+        setOtpStep(false);
+        setOtpCode("");
+        setTotpSecret(null);
+        setTotpQrCode("");
+        setTotpHintUid("");
+        setPendingFirebaseUser(null);
+        setOtpPurpose("");
+        setMfaResolver(null);
+        setAuthMode("login");
+        addToast(`Authenticator app enrolled. ${nextStep}`, "success");
+      } else if (otpPurpose === "signin" && mfaResolver && totpHintUid) {
+        const assertion = TotpMultiFactorGenerator.assertionForSignIn(
+          totpHintUid,
+          otpCode
+        );
+        const result = await mfaResolver.resolveSignIn(assertion);
+        await createShopEasySession(result.user);
+      } else {
+        throw new Error("Your verification session expired. Please start again.");
+      }
+    } catch (error) {
+      console.error("Authenticator verification failed:", error);
+      addToast(error.message || "Invalid or expired verification code.", "error");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const handleLogout = async () => {
     try {
       await logoutUser();
+      await signOut(auth);
       setUser(null);
       setPage("home");
       addToast("You’ve been signed out.", "info");
@@ -1119,7 +1447,43 @@ export default function App() {
         </div>
       </footer>
       <Toast toasts={toasts} />
-      {authMode && <AuthModal mode={authMode} onClose={() => setAuthMode("")} onSubmit={handleAuthSubmit} onGoogleSignIn={handleGoogleSignIn} busy={authBusy} />}
+      {authMode && (
+        <AuthModal
+          mode={authMode}
+          onClose={async () => {
+            if (!authBusy) {
+              if (pendingFirebaseUser) {
+                try {
+                  await signOut(auth);
+                } catch (error) {
+                  console.error("Firebase sign-out after canceling authenticator setup failed:", error);
+                  addToast("Could not safely close the authenticator setup. Please try again.", "error");
+                  return;
+                }
+              }
+              setAuthMode("");
+              setOtpStep(false);
+              setOtpCode("");
+              setTotpSecret(null);
+              setTotpQrCode("");
+              setTotpHintUid("");
+              setMfaResolver(null);
+              setPendingFirebaseUser(null);
+              setOtpPurpose("");
+              setAuthenticatorNextMethod("");
+            }
+          }}
+          onSubmit={handleAuthSubmit}
+          onGoogleSignIn={handleGoogleSignIn}
+          onVerifyOtp={handleVerifyOtp}
+          otpStep={otpStep}
+          otpCode={otpCode}
+          setOtpCode={setOtpCode}
+          totpQrCode={totpQrCode}
+          authenticatorNextMethod={authenticatorNextMethod}
+          busy={authBusy}
+        />
+      )}
     </div>
   );
 }
