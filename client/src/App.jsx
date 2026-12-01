@@ -28,6 +28,7 @@ import {
   multiFactor,
   getMultiFactorResolver,
   sendEmailVerification,
+  sendPasswordResetEmail,
   updateProfile,
 } from "firebase/auth";
 import { QRCodeSVG } from "qrcode.react";
@@ -851,6 +852,7 @@ function AuthModal({
   onClose,
   onSubmit,
   onGoogleSignIn,
+  onForgotPassword,
   onVerifyOtp,
   otpStep,
   otpCode,
@@ -1051,6 +1053,17 @@ function AuthModal({
                     : "Create account"}
               </button>
             </form>
+
+            {view === "login" && (
+              <button
+                className="text-link auth-forgot-password"
+                type="button"
+                onClick={() => onForgotPassword(form.email)}
+                disabled={busy}
+              >
+                Forgot Password?
+              </button>
+            )}
 
             <div className="auth-divider"><span>or</span></div>
 
@@ -1289,6 +1302,36 @@ export default function App() {
     }
   };
 
+  const handleForgotPassword = async (email) => {
+    const normalizedEmail = String(email || "").trim();
+    if (!normalizedEmail) {
+      addToast("Enter your email address first, then choose Forgot Password.", "warning");
+      return;
+    }
+    if (!firebaseConfigured) {
+      addToast("Firebase is not configured. Check your client Firebase settings.", "error");
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      await sendPasswordResetEmail(auth, normalizedEmail);
+      addToast("If this email has a password-based ShopEasy account, a reset link has been sent. Check your inbox and spam folder.", "success");
+    } catch (error) {
+      console.error("Firebase password reset failed:", error);
+      const message = error.code === "auth/user-not-found"
+        ? "No Firebase email/password account was found for this address. If you registered with Google, use Continue with Google."
+        : error.code === "auth/invalid-email"
+          ? "Enter a valid email address."
+          : error.code === "auth/operation-not-allowed"
+            ? "Email/password sign-in is not enabled in this Firebase project. Enable it in Firebase Authentication settings."
+            : error.message || "Could not send the password reset email. Please try again.";
+      addToast(message, "error");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const handleGoogleSignIn = useCallback(async () => {
     if (!firebaseConfigured) {
       addToast("Firebase is not configured. Add the VITE_FIREBASE_* settings to client/.env and restart the client.", "error");
@@ -1475,6 +1518,7 @@ export default function App() {
           }}
           onSubmit={handleAuthSubmit}
           onGoogleSignIn={handleGoogleSignIn}
+          onForgotPassword={handleForgotPassword}
           onVerifyOtp={handleVerifyOtp}
           otpStep={otpStep}
           otpCode={otpCode}
